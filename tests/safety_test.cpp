@@ -10,7 +10,7 @@ int main() {
   assert(!receiverHealthyForArming(0, 0));
   assert(!receiverHealthyForArming((1 << 4) | (1 << 3), 0));
   assert(!receiverHealthyForArming((1 << 4) | (1 << 5), 0));
-  for (uint8_t fault = 1; fault <= 5; ++fault)
+  for (uint8_t fault = 1; fault <= 6; ++fault)
     if (fault != 3) assert(!receiverHealthyForArming(1 << 4, fault));
   assert(!receiverHealthyForArming(1 << 4, 255));
   ArmGuard guard;
