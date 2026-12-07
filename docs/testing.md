@@ -17,4 +17,8 @@
 
 ## Planned bench verification
 
-Disconnect drone motors and remove propellers before combined testing. Check wiring continuity and power rails first, verify radio initialization, then log actual command values, ACK statistics and telemetry freshness. Check the display and buzzer, button mapping, arming/disarming, timeout and recovery behavior. Record conditions, duration and repeatability. No new hardware or compile test was performed for this repository.
+Disconnect drone motors and remove propellers before combined testing. Check wiring continuity and power rails first, verify radio initialization, then log actual command values, ACK statistics and telemetry freshness. Check the display and buzzer, button mapping, arming/disarming, timeout and recovery behavior. Record conditions, duration and repeatability. No new physical hardware test has been performed. Build attempts and their outcomes are recorded in the RF safety review.
+
+## Development branch verification
+
+Historical communication and 96% ACK reports above do not validate this branch. New safety changes require the [RF safety bench plan](rf-safety-review.md). Automated host tests exercise the actual buzzer sequencer and gesture guard, including interrupted arming and millis rollover; they do not test radio hardware, Timer2 waveform or real motor shutdown.

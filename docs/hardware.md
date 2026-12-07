@@ -34,3 +34,7 @@ The [schematic PNG](../hardware/transmitter_schematic.png) and [SVG](../hardware
 ## CAD files
 
 Two user-supplied native SolidWorks part files are stored without content modification. The filenames are normalized. The parts have not been opened in SolidWorks; their dimensions and role in the final enclosure are unverified.
+
+## Development ADC and buzzer review
+
+The transmitter has no defined battery-voltage ADC input or documented battery divider. Its battery display comes from validated drone telemetry; do not apply the drone ADC calibration to the Nano. Joystick ADC endpoints remain 0..1023 with deadband 18; measure each physical center and endpoint before introducing calibration constants. A6/A7 are analog-only switch inputs. No pin, axis sign or electrical schematic has been changed. Development audio uses `tone()` on D4 (Timer2 on ATmega328P); verify buzzer type, return wiring and interactions with any future Timer2/PWM users.
