@@ -10,7 +10,7 @@ This controller was developed as a companion to my [ESP32 Mini Quadcopter Contro
 
 ## Project Status
 
-**Experimental prototype — assembled, firmware developed, bench testing ongoing.** The OLED interface and its menus are visible in the project photos. Earlier tests reported working throttle and telemetry on the paired system. The latest supplied photos show radio initialization failure and no drone telemetry; current RF operation has not been reconfirmed. Stable flight is not demonstrated.
+**Experimental prototype — assembled, firmware developed, bench testing ongoing.** The OLED interface and its menus are visible in the project photos. Earlier tests reported working throttle and telemetry on the paired system. Communication is operational after wiring repairs and improvements to the RF power supply. The `NRF INIT FAIL` and `NO DRONE TEL` photos were taken without an active connection and do not represent current faults. Stable flight is not demonstrated.
 
 ## Project Objective
 
@@ -104,16 +104,16 @@ The joystick mapping converts 10-bit ADC values to signed commands. A deadband r
 ## Engineering Challenges and Solutions
 
 - OLED reliability: address scanning, initialization before the radio, flash-resident strings and a display-failure fallback were implemented.
-- Intermittent radio connection: earlier development identified fragile wires breaking near solder joints. Wiring was repaired during that development stage. Current photos still show NRF initialization failure; the present fault cause has not been isolated.
+- Intermittent radio connection: earlier development identified fragile wires breaking near solder joints. Wiring was repaired during that development stage. Subsequent wiring repairs and RF power-supply improvements resolved the communication problem; communication is now operational.
 - Telemetry visibility: separate main, telemetry and PID pages make it easier to distinguish a missing link from a display problem.
 - Timing and memory: the project uses compact packets and a small display interface. Blocking audio routines remain a limitation on actual command timing.
 - Version management: V5 is the preferred baseline; later experiments are archived because improvements were not consistently verified.
 
 ## Testing and Results
 
-The latest photos show the interface powered, the PID roll page (P=1.200, I=0.040, D=0.180), a no-telemetry page and an explicit `NRF INIT FAIL` screen. These are evidence of the UI and diagnostic reporting, not a successful RF test. Earlier paired-system tests reported working throttle and ACK telemetry, but no verified range or stable hover. See [test record](docs/testing.md).
+The latest photos show the interface powered, the PID roll page (P=1.200, I=0.040, D=0.180), a no-telemetry page and an explicit `NRF INIT FAIL` screen. These are evidence of the UI and diagnostic reporting, not a current communication fault or a successful RF test. The `NRF INIT FAIL` and `NO DRONE TEL` screens were photographed without an active connection. Communication subsequently worked after wiring repairs and RF power-supply improvements. Earlier paired-system tests reported working throttle and ACK telemetry, but no verified range or stable hover. See [test record](docs/testing.md).
 
-| Local PID interface | RF initialization fault |
+| Local PID interface | Diagnostic screen photographed without an active connection |
 |---|---|
 | ![PID menu](images/08_pid_roll_menu.jpg) | ![RF fault](images/10_nrf_init_failure_closeup.webp) |
 
@@ -129,7 +129,7 @@ The latest photos show the interface powered, the PID roll page (P=1.200, I=0.04
 
 ## Current Limitations
 
-- Current RF initialization failure is unresolved based on the supplied photos.
+- The previous communication problem has been resolved through wiring repairs and RF power-supply improvements. Existing disconnected-state photos are retained as interface documentation.
 - The displayed dBm number is an estimate mapped from ACK success, not a real RSSI measurement.
 - V5 PID edits stay in RAM on the transmitter; there is no gain-update packet or persistent storage.
 - The beep routines block the main loop. There is no verified fixed-rate transmission or range test.
@@ -140,7 +140,7 @@ The latest photos show the interface powered, the PID roll page (P=1.200, I=0.04
 
 ## Future Improvements
 
-Repair and verify the RF connection, record repeatable bench tests, introduce non-blocking audio and link recovery, calibrate individual joystick endpoints, improve cable strain relief, and document the complete power circuit. A future receiver-compatible PID update protocol could enable remote tuning; it is not implemented here.
+Record repeatable bench tests of the repaired RF connection, introduce non-blocking audio and link recovery, calibrate individual joystick endpoints, improve cable strain relief, and document the complete power circuit. A future receiver-compatible PID update protocol could enable remote tuning; it is not implemented here.
 
 ## Repository Structure
 
