@@ -10,7 +10,13 @@ This controller was developed as a companion to my [ESP32 Mini Quadcopter Contro
 
 ## Project Status
 
-**Experimental prototype — assembled, firmware developed, bench testing ongoing.** The OLED interface and its menus are visible in the project photos. Earlier tests reported working throttle and telemetry on the paired system. Communication is operational after wiring repairs and improvements to the RF power supply. The `NRF INIT FAIL` and `NO DRONE TEL` photos were taken without an active connection and do not represent current faults. Stable flight is not demonstrated.
+**Experimental prototype â€” assembled, firmware developed, bench testing ongoing.** The OLED interface and its menus are visible in the project photos. Earlier tests reported working throttle and telemetry on the paired system. Communication is operational after wiring repairs and improvements to the RF power supply. The `NRF INIT FAIL` and `NO DRONE TEL` photos were taken without an active connection and do not represent current faults. Stable flight is not demonstrated.
+
+## Development RF Safety Review
+
+The `development/rf-safety-review` branch contains unvalidated safety changes; `main` remains the historical baseline. Both this transmitter and the Mini Quadcopter development receiver now use channel **76 (2476 MHz)** at 250 kbps. Update the pair together with motors disconnected. The fixed-wing RC Aircraft uses a separate packet format and its own matching TX/RX; sharing a channel does not make those firmwares compatible.
+
+Buzzer patterns now use a non-blocking timer-driven `tone()` sequencer. Local arming requires recent ACKs and valid telemetry, a healthy IMU flag, no critical-battery/RF-failsafe flag and no blocking receiver error (LOW_BAT remains a warning), gesture release and a new two-second arm gesture. Link/telemetry loss after 500 ms clears the local arm request. Receiver-side interlocks remain authoritative. No physical validation of this branch is claimed. See [review and bench plan](docs/rf-safety-review.md).
 
 ## Project Objective
 
@@ -50,7 +56,7 @@ The drone receiver is a separate project. The local PID menu does not send gain 
 | OLED | SSD1306, 128 x 64, I2C |
 | Display refresh | 150 ms target interval |
 | RF metric | ACK success percentage, not calibrated RSSI |
-| Audio | Software-generated buzzer alerts |
+| Audio | Non-blocking `tone()` / `noTone()` patterns on the development branch |
 | Enclosure | Custom black panel enclosure |
 
 ## Hardware Components
@@ -73,7 +79,7 @@ Four toggle switches, six tactile buttons, a slide switch and two rotary knobs a
 
 ![Transmitter signal schematic](hardware/transmitter_schematic.png)
 
-[SVG version](hardware/transmitter_schematic.svg) · [Pin mapping and power notes](docs/hardware.md)
+[SVG version](hardware/transmitter_schematic.svg) Â· [Pin mapping and power notes](docs/hardware.md)
 
 The drawing reconstructs known signal connections from V5. It is not a complete as-built power schematic. Battery wiring, charger, regulator, buzzer return and unused panel controls require physical verification.
 
@@ -85,7 +91,7 @@ The controller has a custom front panel with joystick openings, display access a
 
 ## Software Architecture and Control Algorithms
 
-The Arduino sketch uses a main loop for analog input mapping, mode flags, arming gestures, RF scheduling, telemetry validation, buzzer alerts and OLED updates. It scans the display address during startup and attempts radio operation even if the display fails. The source is preserved without functional changes.
+The Arduino sketch uses a main loop for analog input mapping, mode flags, arming gestures, RF scheduling, telemetry validation, buzzer alerts and OLED updates. It scans the display address during startup and attempts radio operation even if the display fails. The development branch changes scheduling and arming safety while preserving the packed V5 wire format, axis mapping and local PID defaults. The historical source remains on `main`.
 
 The joystick mapping converts 10-bit ADC values to signed commands. A deadband reduces small movements around the center. A packed packet contains throttle, yaw, pitch, roll, mode flags, a packet counter and an XOR checksum. ACK telemetry is checked for the expected magic byte, version and checksum before display. See [firmware details](docs/software.md).
 
@@ -106,7 +112,7 @@ The joystick mapping converts 10-bit ADC values to signed commands. A deadband r
 - OLED reliability: address scanning, initialization before the radio, flash-resident strings and a display-failure fallback were implemented.
 - Intermittent radio connection: earlier development identified fragile wires breaking near solder joints. Wiring was repaired during that development stage. Subsequent wiring repairs and RF power-supply improvements resolved the communication problem; communication is now operational.
 - Telemetry visibility: separate main, telemetry and PID pages make it easier to distinguish a missing link from a display problem.
-- Timing and memory: the project uses compact packets and a small display interface. Blocking audio routines remain a limitation on actual command timing.
+- Timing and memory: the project uses compact packets and a small display interface. The development branch removes audio busy waits. Synchronous RF retries and display transfers still prevent a guaranteed fixed command period.
 - Version management: V5 is the preferred baseline; later experiments are archived because improvements were not consistently verified.
 
 ## Testing and Results
@@ -132,15 +138,15 @@ The latest photos show the interface powered, the PID roll page (P=1.200, I=0.04
 - The previous communication problem has been resolved through wiring repairs and RF power-supply improvements. Existing disconnected-state photos are retained as interface documentation.
 - The displayed dBm number is an estimate mapped from ACK success, not a real RSSI measurement.
 - V5 PID edits stay in RAM on the transmitter; there is no gain-update packet or persistent storage.
-- The beep routines block the main loop. There is no verified fixed-rate transmission or range test.
-- Receiver-side failsafe, arming and mode behavior require independent validation. The historical RF channel setting also requires review before on-air testing.
+- Audio is non-blocking on this branch; synchronous RF/display work remains. There is no verified fixed-rate transmission or range test.
+- Receiver-side failsafe, arming and mode behavior require physical validation. Both endpoints must run the development channel-76 configuration; archive/main firmware still uses channel 108.
 - The exact power circuit and some front-panel control assignments are not confirmed.
 
 [Known issues and next steps](docs/known_issues.md)
 
 ## Future Improvements
 
-Record repeatable bench tests of the repaired RF connection, introduce non-blocking audio and link recovery, calibrate individual joystick endpoints, improve cable strain relief, and document the complete power circuit. A future receiver-compatible PID update protocol could enable remote tuning; it is not implemented here.
+Record repeatable bench tests of the repaired RF connection, validate the new audio scheduling and safety interlocks, add deliberate radio reinitialization, calibrate individual joystick endpoints, improve cable strain relief, and document the complete power circuit. A future receiver-compatible PID update protocol could enable remote tuning; it is not implemented here.
 
 ## Repository Structure
 
@@ -162,7 +168,7 @@ archive/
 1. Open [transmitter.ino](firmware/transmitter/transmitter.ino) in Arduino IDE. Select the correct Arduino Nano board and processor for the hardware.
 2. Install RF24, Adafruit GFX and Adafruit SSD1306 (and library dependencies). SPI and Wire are provided by the Arduino platform.
 3. Verify the wiring using the [hardware notes](docs/hardware.md). Confirm the radio's regulated 3.3 V supply and module compatibility before applying power.
-4. Inspect the historical RF settings before any on-air test; select a locally permitted channel and match both devices. The archived source is unchanged.
+4. Update both development endpoints to channel 76 (2476 MHz), matching address, data rate and packet format. Verify local radio requirements, module variant, power and interference before on-air tests. Archive/main source is unchanged.
 5. Keep the companion drone unpowered or disconnect its motors for bench testing. Start with the transmitter disarmed. Test input values, display pages and error indications. Do not use the prototype for flight until both sides pass independent safety and link checks.
 
-This repository preserves development evidence and the V5 source. The portfolio packaging did not include a new compile, hardware test, or CAD verification.
+This branch preserves development evidence and the V5 wire format. Historical test reports do not validate these safety changes. No new physical hardware test or CAD verification has been performed. Build results and required bench checks are recorded in [the review](docs/rf-safety-review.md).
