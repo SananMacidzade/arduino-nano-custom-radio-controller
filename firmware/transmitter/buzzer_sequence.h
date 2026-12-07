@@ -1,5 +1,8 @@
 #pragma once
 #include <stdint.h>
+#ifdef __AVR__
+#include <avr/pgmspace.h>
+#endif
 
 struct BuzzerNote {
   uint16_t frequency;  // 0 means silence
@@ -10,9 +13,18 @@ struct BuzzerNote {
 // cannot interrupt an arming/disarming warning. Equal priority replaces.
 class BuzzerSequence {
  public:
-  bool start(const BuzzerNote *notes, uint8_t count, uint8_t priority, uint32_t now) {
+  bool start(const BuzzerNote *notes, uint8_t count, uint8_t priority, uint32_t now,
+             bool programMemory = false) {
     if (count == 0 || count > 5 || (active_ && priority < priority_)) return false;
-    for (uint8_t i = 0; i < count; ++i) notes_[i] = notes[i];
+    for (uint8_t i = 0; i < count; ++i) {
+#ifdef __AVR__
+      if (programMemory) memcpy_P(&notes_[i], &notes[i], sizeof(BuzzerNote));
+      else notes_[i] = notes[i];
+#else
+      (void)programMemory;
+      notes_[i] = notes[i];
+#endif
+    }
     count_ = count;
     index_ = 0;
     priority_ = priority;

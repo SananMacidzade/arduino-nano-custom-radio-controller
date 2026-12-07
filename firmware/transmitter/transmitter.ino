@@ -12,6 +12,7 @@
 */
 
 #include <Arduino.h>
+#include <avr/pgmspace.h>
 #include "buzzer_sequence.h"
 #include "arm_guard.h"
 #include <SPI.h>
@@ -81,6 +82,7 @@ static_assert(sizeof(TelemetryPacket) == 17, "Telemetry wire format changed");
 #define ERR_LOW_BAT   3
 #define ERR_CRIT_BAT  4
 #define ERR_MPU_FAIL  5
+#define ERR_MOTOR_FAIL 6
 
 TelemetryPacket tel;
 bool telValid = false;
@@ -128,8 +130,8 @@ bool modeStateInitialized = false;
 char alertMsg[18] = "";
 uint32_t alertUntilMs = 0;
 
-void showAlert(const char *msg, uint16_t durationMs = 2000) {
-  strncpy(alertMsg, msg, sizeof(alertMsg) - 1);
+void showAlert(const __FlashStringHelper *msg, uint16_t durationMs = 2000) {
+  strncpy_P(alertMsg, reinterpret_cast<PGM_P>(msg), sizeof(alertMsg) - 1);
   alertMsg[sizeof(alertMsg) - 1] = '\0';
   alertUntilMs = millis() + durationMs;
 }
@@ -160,6 +162,7 @@ const __FlashStringHelper* telErrorName(uint8_t e) {
     case ERR_LOW_BAT:  return F("LOW BAT");
     case ERR_CRIT_BAT: return F("CRIT BAT");
     case ERR_MPU_FAIL: return F("MPU FAIL");
+    case ERR_MOTOR_FAIL: return F("PWM FAIL");
     default:           return F("UNKNOWN");
   }
 }
@@ -209,42 +212,42 @@ void updateBuzzer() {
 }
 
 void startSound(const BuzzerNote *notes, uint8_t count, uint8_t priority) {
-  if (buzzer.start(notes, count, priority, millis())) updateBuzzer();
+  if (buzzer.start(notes, count, priority, millis(), true)) updateBuzzer();
 }
 
 void buzzBoot() {
-  showAlert("BOOT");
-  const BuzzerNote notes[] = {{2200,70},{0,80},{2500,70},{0,100},{3000,220}};
+  showAlert(F("BOOT"));
+  static const BuzzerNote notes[] PROGMEM = {{2200,70},{0,80},{2500,70},{0,100},{3000,220}};
   startSound(notes, 5, 2);
 }
 void buzzArm() {
-  showAlert("ARM REQUEST");
-  const BuzzerNote notes[] = {{2300,180},{0,120},{2300,180}};
+  showAlert(F("ARM REQUEST"));
+  static const BuzzerNote notes[] PROGMEM = {{2300,180},{0,120},{2300,180}};
   startSound(notes, 3, 3);
 }
 void buzzDisarm() {
-  showAlert("DISARMED");
-  const BuzzerNote notes[] = {{2300,70},{0,80},{2300,70},{0,80},{2300,70}};
+  showAlert(F("DISARMED"));
+  static const BuzzerNote notes[] PROGMEM = {{2300,70},{0,80},{2300,70},{0,80},{2300,70}};
   startSound(notes, 5, 3);
 }
 void buzzMenu() {
-  showAlert("MENU");
-  const BuzzerNote notes[] = {{2400,60},{0,80},{2400,180}};
+  showAlert(F("MENU"));
+  static const BuzzerNote notes[] PROGMEM = {{2400,60},{0,80},{2400,180}};
   startSound(notes, 3, 1);
 }
 void buzzPid() {
-  showAlert("PID CHANGE");
-  const BuzzerNote notes[] = {{2600,35}};
+  showAlert(F("PID CHANGE"));
+  static const BuzzerNote notes[] PROGMEM = {{2600,35}};
   startSound(notes, 1, 1);
 }
 void buzzSwitchOn() {
-  showAlert("MODE ON");
-  const BuzzerNote notes[] = {{2600,55}};
+  showAlert(F("MODE ON"));
+  static const BuzzerNote notes[] PROGMEM = {{2600,55}};
   startSound(notes, 1, 1);
 }
 void buzzSwitchOff() {
-  showAlert("MODE OFF");
-  const BuzzerNote notes[] = {{2400,35},{0,45},{2400,35}};
+  showAlert(F("MODE OFF"));
+  static const BuzzerNote notes[] PROGMEM = {{2400,35},{0,45},{2400,35}};
   startSound(notes, 3, 1);
 }
 
@@ -424,7 +427,7 @@ void setup() {
   pinMode(PIN_BUZZ, OUTPUT);
   digitalWrite(PIN_BUZZ, LOW);
 
-  Serial.begin(115200);
+  // No Serial traffic is used: do not reserve UART buffers on this 2 KB Nano.
   Wire.begin();
   delay(250);
 
@@ -528,11 +531,11 @@ void loop() {
 
     // Sadece OLED uyarısı: mevcut fonksiyonları değiştirmez.
     if (!radioOk) {
-      showAlert("NRF INIT FAIL", 2000);
+      showAlert(F("NRF INIT FAIL"), 2000);
     } else if (sentCount > 10 && rfPercent == 0) {
-      showAlert("RF LOST", 2000);
+      showAlert(F("RF LOST"), 2000);
     } else if (sentCount > 10 && rfPercent < 50) {
-      showAlert("RF WEAK", 2000);
+      showAlert(F("RF WEAK"), 2000);
     }
 
     sentCount = 0; okCount = 0;
