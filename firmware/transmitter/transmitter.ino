@@ -4,13 +4,16 @@
   Mapping: proje dokumanindaki pinlere gore
 
   Fix:
-  - Passive buzzer icin yazilim kare dalga kullanir.
+  - Passive buzzer uses timer-driven tone() with a non-blocking sequencer.
   - OLED once I2C scan ile bulunur: 0x3C / 0x3D.
   - OLED init, NRF init'ten once yapilir.
   - Nano SRAM icin sabit metinler F() ile flash'ta tutulur.
   - OLED calismazsa kod RF gondermeye devam eder.
 */
 
+#include <Arduino.h>
+#include "buzzer_sequence.h"
+#include "arm_guard.h"
 #include <SPI.h>
 #include <Wire.h>
 #include <RF24.h>
@@ -40,6 +43,9 @@ static const uint8_t NRF_CSN = 10;
 
 RF24 radio(NRF_CE, NRF_CSN);
 const byte PIPE_ADDR[6] = "DRN01";
+// Coordinated with the development receiver: 2400 + 76 = 2476 MHz.
+static const uint8_t RF_CHANNEL = 76;
+static_assert(RF_CHANNEL <= 83, "Use a channel inside the 2.4 GHz ISM band");
 
 struct __attribute__((packed)) TxPacket {
   int16_t throttle;
@@ -66,6 +72,9 @@ struct __attribute__((packed)) TelemetryPacket {
   uint8_t  checksum;
 };
 
+static_assert(sizeof(TxPacket) == 12, "Command wire format changed");
+static_assert(sizeof(TelemetryPacket) == 17, "Telemetry wire format changed");
+
 #define ERR_OK        0
 #define ERR_RF_LOST   1
 #define ERR_IMU_ERR   2
@@ -86,6 +95,10 @@ bool oledOk = false;
 byte oledAddr = 0;
 bool radioOk = false;
 bool armed = false;
+ArmGuard armGuard;
+uint32_t lastAckMs = 0;
+bool ackSeen = false;
+static const uint16_t ARM_LINK_TIMEOUT_MS = 500;
 uint16_t pktCounter = 0;
 uint32_t lastSendMs = 0;
 uint32_t lastOledMs = 0;
@@ -103,8 +116,7 @@ uint8_t pidParam = 0;
 struct ButtonState { bool last; uint32_t downAt; bool longDone; };
 ButtonState b1{true,0,false};
 ButtonState b2{true,0,false};
-uint32_t armHoldStart = 0;
-uint32_t disarmHoldStart = 0;
+
 
 bool prevAutopilot = false;
 bool prevSport = false;
@@ -123,7 +135,7 @@ void showAlert(const char *msg, uint16_t durationMs = 2000) {
 }
 
 bool alertActive() {
-  return (alertUntilMs != 0 && millis() < alertUntilMs);
+  return (alertUntilMs != 0 && int32_t(alertUntilMs - millis()) > 0);
 }
 
 uint8_t xorChecksum(const TxPacket &p) {
@@ -160,6 +172,11 @@ void readAckTelemetry() {
   if (!radioOk) return;
 
   while (radio.available()) {
+    if (radio.getDynamicPayloadSize() != sizeof(TelemetryPacket)) {
+      radio.flush_rx();
+      telBadCount++;
+      break;
+    }
     TelemetryPacket t;
     radio.read(&t, sizeof(t));
 
@@ -182,24 +199,54 @@ int16_t mapAxis(uint8_t pin, bool invert = false, int deadband = 18) {
   return constrain(v, -500, 500);
 }
 
-void beep(uint16_t freq, uint16_t ms) {
-  unsigned long halfPeriod = 1000000UL / (freq * 2UL);
-  unsigned long endTime = millis() + ms;
-  while (millis() < endTime) {
-    digitalWrite(PIN_BUZZ, HIGH);
-    delayMicroseconds(halfPeriod);
-    digitalWrite(PIN_BUZZ, LOW);
-    delayMicroseconds(halfPeriod);
-  }
-  digitalWrite(PIN_BUZZ, LOW);
+BuzzerSequence buzzer;
+
+void updateBuzzer() {
+  if (!buzzer.update(millis())) return;
+  uint16_t frequency = buzzer.frequency();
+  if (frequency) tone(PIN_BUZZ, frequency);
+  else noTone(PIN_BUZZ);
 }
-void buzzBoot(){ showAlert("BOOT"); beep(2200,70); delay(80); beep(2500,70); delay(100); beep(3000,220); }
-void buzzArm(){ showAlert("ARMED"); beep(2300,180); delay(120); beep(2300,180); }
-void buzzDisarm(){ showAlert("DISARMED"); beep(2300,70); delay(80); beep(2300,70); delay(80); beep(2300,70); }
-void buzzMenu(){ showAlert("MENU"); beep(2400,60); delay(80); beep(2400,180); }
-void buzzPid(){ showAlert("PID CHANGE"); beep(2600,35); }
-void buzzSwitchOn(){ showAlert("MODE ON"); beep(2600,55); }
-void buzzSwitchOff(){ showAlert("MODE OFF"); beep(2400,35); delay(45); beep(2400,35); }
+
+void startSound(const BuzzerNote *notes, uint8_t count, uint8_t priority) {
+  if (buzzer.start(notes, count, priority, millis())) updateBuzzer();
+}
+
+void buzzBoot() {
+  showAlert("BOOT");
+  const BuzzerNote notes[] = {{2200,70},{0,80},{2500,70},{0,100},{3000,220}};
+  startSound(notes, 5, 2);
+}
+void buzzArm() {
+  showAlert("ARM REQUEST");
+  const BuzzerNote notes[] = {{2300,180},{0,120},{2300,180}};
+  startSound(notes, 3, 3);
+}
+void buzzDisarm() {
+  showAlert("DISARMED");
+  const BuzzerNote notes[] = {{2300,70},{0,80},{2300,70},{0,80},{2300,70}};
+  startSound(notes, 5, 3);
+}
+void buzzMenu() {
+  showAlert("MENU");
+  const BuzzerNote notes[] = {{2400,60},{0,80},{2400,180}};
+  startSound(notes, 3, 1);
+}
+void buzzPid() {
+  showAlert("PID CHANGE");
+  const BuzzerNote notes[] = {{2600,35}};
+  startSound(notes, 1, 1);
+}
+void buzzSwitchOn() {
+  showAlert("MODE ON");
+  const BuzzerNote notes[] = {{2600,55}};
+  startSound(notes, 1, 1);
+}
+void buzzSwitchOff() {
+  showAlert("MODE OFF");
+  const BuzzerNote notes[] = {{2400,35},{0,45},{2400,35}};
+  startSound(notes, 3, 1);
+}
 
 byte scanOledAddress() {
   byte result = 0;
@@ -245,18 +292,21 @@ void applyPidChange(int dir) {
   v.d = constrain(v.d, 0.0, 2.0);
 }
 
+bool armingLinkSafe() {
+  // Display freshness is deliberately longer than the arming safety timeout.
+  return radioOk && ackSeen && uint32_t(millis() - lastAckMs) <= ARM_LINK_TIMEOUT_MS &&
+         telValid && uint32_t(millis() - lastTelMs) <= ARM_LINK_TIMEOUT_MS &&
+         receiverHealthyForArming(tel.statusFlags, tel.errorCode);
+}
+
 void handleArmDisarm(int16_t throttle, int16_t yaw) {
-  uint32_t t = millis();
-  bool armCombo = (throttle < -400 && yaw < -400);
-  bool disarmCombo = (throttle < -400 && yaw > 400);
-  if (armCombo && !armed) {
-    if (armHoldStart == 0) armHoldStart = t;
-    if (t - armHoldStart >= 2000) { armed = true; buzzArm(); armHoldStart = 0; }
-  } else armHoldStart = 0;
-  if (disarmCombo && armed) {
-    if (disarmHoldStart == 0) disarmHoldStart = t;
-    if (t - disarmHoldStart >= 2000) { armed = false; buzzDisarm(); disarmHoldStart = 0; }
-  } else disarmHoldStart = 0;
+  bool wasArmed = armed;
+  armed = armGuard.update(armingLinkSafe(), throttle < -400 && yaw < -400,
+                         throttle < -400 && yaw > 400, millis());
+  if (armed != wasArmed) {
+    if (armed) buzzArm();
+    else buzzDisarm();
+  }
 }
 
 void drawMain(const TxPacket &p) {
@@ -288,8 +338,8 @@ void drawMain(const TxPacket &p) {
       if (tel.statusFlags & (1<<1)) display.print(F("USB "));
       if (tel.statusFlags & (1<<6)) display.print(F("PID "));
     }
-    if (!armed && armHoldStart) display.print(F("ARM..."));
-    if (armed && disarmHoldStart) display.print(F("DIS..."));
+    if (!armed && armGuard.armHolding()) display.print(F("ARM..."));
+    if (armed && armGuard.disarmHolding()) display.print(F("DIS..."));
   }
   display.display();
 }
@@ -396,7 +446,7 @@ void setup() {
 
   radioOk = radio.begin();
   if (radioOk) {
-    radio.setChannel(108);
+    radio.setChannel(RF_CHANNEL);
     radio.setDataRate(RF24_250KBPS);
     radio.setPALevel(RF24_PA_MAX);
     radio.setAutoAck(true);
@@ -414,6 +464,7 @@ void setup() {
 }
 
 void loop() {
+  updateBuzzer();
   int16_t throttle = mapAxis(PIN_THROTTLE, false);
   int16_t yaw      = mapAxis(PIN_YAW, false);
   int16_t roll     = mapAxis(PIN_ROLL, false);
@@ -465,6 +516,8 @@ void loop() {
     sentCount++;
     if (radioOk && radio.write(&p, sizeof(p))) {
       okCount++;
+      lastAckMs = millis();
+      ackSeen = true;
       readAckTelemetry();
     }
   }
